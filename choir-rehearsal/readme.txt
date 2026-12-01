@@ -4,7 +4,7 @@ Tags: choir, rehearsal, voice parts, practice tracks, sheet music
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 0.4.75
+Stable tag: 0.4.76
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -101,6 +101,10 @@ Yes. In the song editor, set a voice track’s source to **YouTube** and paste a
 
 == Upgrade Notice ==
 
+= 0.4.76 =
+
+Song editors who can upload files can attach an audio file or PDF they uploaded. Another person's file is still left unchanged.
+
 = 0.4.75 =
 
 Security fix for song save: a track ID is updated only when it is an existing track of that song and the user can edit it. Any other ID is left unchanged and is not deleted. Thanks to Naoki Kawahigashi.
@@ -130,6 +134,10 @@ Choir Rehearsal → Pro License includes a My orders.. button that opens the sho
 Attaching a PDF or making a song public now requires confirmation that you have rights to the score or that it is public domain. The plugin records who confirmed and when.
 
 == Changelog ==
+
+= 0.4.76 =
+
+* Song save accepts a new audio file or PDF when the current user uploaded it and can upload files. Another person's file is still ignored unless it is already on a song they can edit
 
 = 0.4.75 =
 

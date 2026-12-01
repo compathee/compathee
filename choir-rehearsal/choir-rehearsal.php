@@ -3,7 +3,7 @@
  * Plugin Name:       Compath Choir Rehearsal
  * Plugin URI:        https://rehearsal.compath.ee
  * Description:       Choir rehearsal library for voice part rehearsal: songs, up to 4 voice tracks per song, and sheet music.
- * Version:           0.4.75
+ * Version:           0.4.76
  * Requires at least: 6.4
  * Requires PHP:      8.0
  * Author:            Compath OÜ
@@ -40,7 +40,7 @@ if ( '' !== $choir_rehearsal_primary && $choir_rehearsal_primary !== __FILE__ ) 
 	return;
 }
 
-define( 'CHOIR_REHEARSAL_VERSION', '0.4.75' );
+define( 'CHOIR_REHEARSAL_VERSION', '0.4.76' );
 define( 'CHOIR_REHEARSAL_FILE', __FILE__ );
 define( 'CHOIR_REHEARSAL_PATH', plugin_dir_path( __FILE__ ) );
 define( 'CHOIR_REHEARSAL_URL', plugin_dir_url( __FILE__ ) );
