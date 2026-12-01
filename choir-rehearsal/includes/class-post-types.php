@@ -415,10 +415,12 @@ final class Choir_Rehearsal_Post_Types {
 	/**
 	 * Whether a submitted attachment may be stored on a song or track.
 	 *
-	 * A new file must be an attachment of the expected kind that the user can edit.
+	 * A new file must be an attachment of the expected kind. Editors pass edit_post.
+	 * Voice Leaders do not have edit_posts, so an attachment they uploaded is
+	 * accepted when they have upload_files and they are its author.
 	 * A file already linked to a song the user can edit may stay linked on save.
 	 *
-	 * @param array{exists?:bool,post_type?:string,mime?:string,can_edit?:bool} $attachment
+	 * @param array{exists?:bool,post_type?:string,mime?:string,can_edit?:bool,owns_upload?:bool} $attachment
 	 */
 	public static function submitted_attachment_may_be_linked( array $attachment, string $kind, bool $already_linked ): bool {
 		if ( empty( $attachment['exists'] ) || 'attachment' !== (string) ( $attachment['post_type'] ?? '' ) ) {
@@ -438,7 +440,7 @@ final class Choir_Rehearsal_Post_Types {
 			return false;
 		}
 
-		return ! empty( $attachment['can_edit'] ) || $already_linked;
+		return ! empty( $attachment['can_edit'] ) || ! empty( $attachment['owns_upload'] ) || $already_linked;
 	}
 
 	public static function user_may_update_track( int $track_id, int $song_id ): bool {
@@ -516,17 +518,22 @@ final class Choir_Rehearsal_Post_Types {
 	}
 
 	/**
-	 * @return array{exists:bool,post_type:string,mime:string,can_edit:bool}
+	 * @return array{exists:bool,post_type:string,mime:string,can_edit:bool,owns_upload:bool}
 	 */
 	private static function attachment_snapshot( int $attachment_id ): array {
-		$post = get_post( $attachment_id );
-		$mime = $post instanceof WP_Post ? get_post_mime_type( $post ) : '';
+		$post    = get_post( $attachment_id );
+		$mime    = $post instanceof WP_Post ? get_post_mime_type( $post ) : '';
+		$user_id = get_current_user_id();
 
 		return array(
-			'exists'    => $post instanceof WP_Post,
-			'post_type' => $post instanceof WP_Post ? (string) $post->post_type : '',
-			'mime'      => is_string( $mime ) ? $mime : '',
-			'can_edit'  => $post instanceof WP_Post && current_user_can( 'edit_post', $attachment_id ),
+			'exists'      => $post instanceof WP_Post,
+			'post_type'   => $post instanceof WP_Post ? (string) $post->post_type : '',
+			'mime'        => is_string( $mime ) ? $mime : '',
+			'can_edit'    => $post instanceof WP_Post && current_user_can( 'edit_post', $attachment_id ),
+			'owns_upload' => $post instanceof WP_Post
+				&& $user_id > 0
+				&& (int) $post->post_author === $user_id
+				&& current_user_can( 'upload_files' ),
 		);
 	}
 

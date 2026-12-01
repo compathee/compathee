@@ -76,8 +76,16 @@ check(
 	Choir_Rehearsal_Post_Types::submitted_attachment_may_be_linked(array('exists' => true, 'post_type' => 'attachment', 'mime' => 'audio/wav', 'can_edit' => false), 'audio', true)
 );
 check(
+	'uploader without edit_posts may link their own audio',
+	Choir_Rehearsal_Post_Types::submitted_attachment_may_be_linked(array('exists' => true, 'post_type' => 'attachment', 'mime' => 'audio/mpeg', 'can_edit' => false, 'owns_upload' => true), 'audio', false)
+);
+check(
+	'uploader without edit_posts may link their own pdf',
+	Choir_Rehearsal_Post_Types::submitted_attachment_may_be_linked(array('exists' => true, 'post_type' => 'attachment', 'mime' => 'application/pdf', 'can_edit' => false, 'owns_upload' => true), 'pdf', false)
+);
+check(
 	'foreign audio attachment is rejected',
-	!Choir_Rehearsal_Post_Types::submitted_attachment_may_be_linked(array('exists' => true, 'post_type' => 'attachment', 'mime' => 'audio/mpeg', 'can_edit' => false), 'audio', false)
+	!Choir_Rehearsal_Post_Types::submitted_attachment_may_be_linked(array('exists' => true, 'post_type' => 'attachment', 'mime' => 'audio/mpeg', 'can_edit' => false, 'owns_upload' => false), 'audio', false)
 );
 check(
 	'non-audio attachment is rejected',
@@ -125,6 +133,6 @@ check('rest audio meta is not a bare absint', str_contains($types, "'sanitize_ca
 check('rest pdf meta is not a bare absint', str_contains($types, "'sanitize_callback' => array( self::class, 'sanitize_linked_pdf_id' )"));
 check('recording upload requires a song', str_contains($recording, 'Choir_Rehearsal_Post_Types::SONG !== $song->post_type') && str_contains($recording, "current_user_can( 'edit_post', \$post_id )"));
 check('readme credits the reporter', str_contains($readme, 'Thanks to Naoki Kawahigashi.'));
-check('readme stable tag is 0.4.75', str_contains($readme, 'Stable tag: 0.4.75'));
+check('readme stable tag is 0.4.76', str_contains($readme, 'Stable tag: 0.4.76'));
 
 exit($fail > 0 ? 1 : 0);
