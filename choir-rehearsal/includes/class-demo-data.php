@@ -260,6 +260,7 @@ JS;
 				}
 
 				update_post_meta( (int) $track_id, '_choir_voice_slug', $voice['slug'] );
+				// idor-guard: audio id was just created by ensure_demo_audio_attachment for this demo track.
 				update_post_meta( (int) $track_id, '_choir_audio_id', $audio_id );
 				$tracks++;
 				$order++;
@@ -320,10 +321,12 @@ JS;
 		}
 
 		foreach ( $track_ids as $track_id ) {
+			// idor-guard: ids from a choir_track query above. Handler requires manage_options.
 			wp_delete_post( (int) $track_id, true );
 		}
 
 		foreach ( $song_ids as $song_id ) {
+			// idor-guard: ids from a choir_song query above. Handler requires manage_options.
 			wp_delete_post( (int) $song_id, true );
 		}
 
@@ -347,6 +350,7 @@ JS;
 
 		$deleted_media = 0;
 		foreach ( $attachment_ids as $attachment_id ) {
+			// idor-guard: ids are this plugin's track audio, score PDFs, or demo-audio attachments.
 			if ( wp_delete_attachment( (int) $attachment_id, true ) ) {
 				$deleted_media++;
 			}

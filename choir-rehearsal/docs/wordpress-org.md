@@ -38,6 +38,15 @@ That zip:
 
 Continue shipping `compath-choir-rehearsal.zip` from GitHub Releases **without** `distribution-wporg.php` and **with** `class-updater.php` so Settings can still check GitHub for updates.
 
+## Pre-release security checklist
+
+Before uploading the directory zip:
+
+1. Every post, track, song, or attachment ID from request input is checked for post type, parent or owner, and `edit_post` or `delete_post` before it is written or deleted. AJAX, REST, and meta saves included.
+2. State-changing handlers also verify a nonce. Administrator-only tools use `manage_options`.
+3. Review the add-on as well as this plugin. The directory zip still omits add-on copy: `scripts/build-wporg-zip.sh` must pass, and the sanitized readme must not name the add-on.
+4. `php choir-rehearsal/tests/idor-mutation-guard-test.php` passes. New mutations carry an `idor-guard:` note.
+
 ## Reviewer notes
 
 * WordPress.org package replaces `class-edition.php` with a full-feature stub (no Lite track cap, no license checks, no Buy Pro UI)

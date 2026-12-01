@@ -17,6 +17,7 @@ $choir_rehearsal_tracks = get_posts(
 );
 
 foreach ( $choir_rehearsal_tracks as $choir_rehearsal_track_id ) {
+	// idor-guard: ids from a choir_track query. Runs only on plugin uninstall.
 	wp_delete_post( (int) $choir_rehearsal_track_id, true );
 }
 
@@ -30,6 +31,7 @@ $choir_rehearsal_songs = get_posts(
 );
 
 foreach ( $choir_rehearsal_songs as $choir_rehearsal_song_id ) {
+	// idor-guard: ids from a choir_song query. Runs only on plugin uninstall.
 	wp_delete_post( (int) $choir_rehearsal_song_id, true );
 }
 

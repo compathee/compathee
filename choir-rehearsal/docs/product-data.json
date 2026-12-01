@@ -1,6 +1,6 @@
 {
   "title": "Compath Choir Rehearsal",
-  "badge": "Lite 0.4.74 · Pro 0.5.5",
+  "badge": "Lite 0.4.75 · Pro 0.5.5",
   "tagline": "A private rehearsal library for choirs: songs, voice tracks, optional YouTube embeds, PDF scores, and easy listening on phone or desktop.",
   "overview": "Choir Rehearsal helps choir members learn new pieces by voice part. A Voice Leader uploads PDF scores and audio — or links an official YouTube video per voice track. Singers visit /rehearsal/, pick a song, and listen. Lite is free from WordPress.org and GitHub; Pro is a separate add-on from shop.compath.ee (keep Lite installed — do not replace it).",
   "requirements": "WordPress 6.4+, PHP 8.0+",
@@ -173,6 +173,15 @@
         "Pro older than 0.5.0 needs one manual replacement, then updates are automatic"
       ],
       "open": false
+    },
+    {
+      "version": "0.4.75",
+      "summary": "Security fix for song track IDs",
+      "items": [
+        "Security: saving a song updates a track only when that ID is an existing track of the same song and the current user can edit it. Any other ID is left unchanged and is not deleted. Thanks to Naoki Kawahigashi.",
+        "Audio files and PDF scores submitted with a song must be attachments the user can edit, or files already attached to a song they can edit"
+      ],
+      "open": true
     },
     {
       "version": "0.4.74",

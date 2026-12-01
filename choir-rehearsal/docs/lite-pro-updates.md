@@ -55,18 +55,30 @@ Deactivating Pro returns the site to Lite limits. Content is not deleted.
 
 WordPress **Check for plugin updates** only sees a newer **GitHub Release** whose assets include **`compath-choir-rehearsal.zip`** (required) and preferably **`update.json`** (API-failure fallback).
 
+### Pre-release security checklist
+
+Do this for Lite and for the add-on before either release:
+
+1. Every post, track, song, or attachment ID from request input (save_post, AJAX, REST, or post meta) is checked before update, delete, or storage.
+2. Confirm the post type, and confirm the parent or owner is the record this user may change.
+3. State-changing handlers check a capability (`edit_post`, `delete_post`, `manage_options`, or the matching choir capability) and a nonce.
+4. Review both plugins even when the patch is in only one of them.
+5. The WordPress.org Lite zip stays free of add-on mentions. `scripts/wporg-readme.php` and `scripts/build-wporg-zip.sh` must pass.
+6. New `wp_update_post`, `wp_delete_post`, `wp_delete_attachment`, or choir audio/PDF `update_post_meta` calls include an `idor-guard:` note. CI runs `choir-rehearsal/tests/idor-mutation-guard-test.php`.
+
 ### Release checklist
 
 1. Bump `CHOIR_REHEARSAL_VERSION` in `choir-rehearsal/choir-rehearsal.php` (and changelog files).
-2. Build a zip whose **root folder is `choir-rehearsal/`** (not `choir-rehearsal-0.4.3/`).
-3. Update `choir-rehearsal/update.json` `version` and `download_url` to match the new tag.
-4. GitHub → **Releases → Draft a new release**:
+2. Walk the pre-release security checklist above. CI on the pull request must be green, including Lite tests, add-on tests, and the IDOR guard.
+3. Build a zip whose **root folder is `choir-rehearsal/`** (not `choir-rehearsal-0.4.3/`).
+4. Update `choir-rehearsal/update.json` `version` and `download_url` to match the new tag.
+5. GitHub → **Releases → Draft a new release**:
    - Tag: `compath-choir-rehearsal-vX.Y.Z` (example: `choir-rehearsal-v0.4.3`)
    - Assets (required / recommended):
      - **`compath-choir-rehearsal.zip`** (required by the updater)
      - **`update.json`** (recommended; used when the GitHub API is rate-limited or unreachable)
    - Do **not** attach `choir-rehearsal-pro.zip` to a public release
-5. Publish the release (not draft, not prerelease).
+6. Publish the release (not draft, not prerelease).
 
 CLI example after creating the release:
 
@@ -89,10 +101,11 @@ If you install the *same* version that you just published, Check for plugin upda
 
 ## Publisher: ship a new Pro version (SureCart only)
 
-1. Bump version in `choir-rehearsal-pro/choir-rehearsal-pro.php`.
-2. Zip folder `choir-rehearsal-pro/` → `choir-rehearsal-pro.zip`.
-3. SureCart product **Choir Rehearsal Pro** → replace **Current release** download. The zip’s `release.json` `version` must be higher than the installed Pro version, and `slug` must stay `choir-rehearsal-pro` (the plugin folder name).
-4. Do not put Pro on public GitHub Releases.
+1. Walk the pre-release security checklist above, including a pass over Lite handlers the add-on calls.
+2. Bump version in `choir-rehearsal-pro/choir-rehearsal-pro.php`.
+3. Zip folder `choir-rehearsal-pro/` → `choir-rehearsal-pro.zip`.
+4. SureCart product **Choir Rehearsal Pro** → replace **Current release** download. The zip’s `release.json` `version` must be higher than the installed Pro version, and `slug` must stay `choir-rehearsal-pro` (the plugin folder name).
+5. Do not put Pro on public GitHub Releases.
 
 Licensed sites see the new Pro version under **Plugins → Updates** after WordPress rebuilds plugin updates. **Choir Rehearsal → Settings → Check for plugin updates** clears the Lite metadata cache, the SureCart release cache (`surecart_` + md5 of the plugin folder + `_version_info`), and the `update_plugins` transient, then checks both plugins. The notice shows the installed version, the available version, and an Update link or Up to date. If Pro is installed but the license is not activated, the notice says so and the Lite check still runs. The license key and activation id are not shown.
 

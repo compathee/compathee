@@ -128,6 +128,7 @@ final class Choir_Rehearsal_Pages {
 		}
 
 		remove_action( 'save_post_page', array( self::class, 'ensure_library_page_slug_after_save' ), 20 );
+		// idor-guard: library page id from the plugin option; post type page verified above.
 		wp_update_post(
 			array(
 				'ID'        => $page_id,
@@ -225,7 +226,7 @@ final class Choir_Rehearsal_Pages {
 
 	public static function normalize_page_content( int $page_id ): void {
 		$post = get_post( $page_id );
-		if ( ! $post instanceof WP_Post ) {
+		if ( ! $post instanceof WP_Post || 'page' !== $post->post_type ) {
 			return;
 		}
 
@@ -238,6 +239,7 @@ final class Choir_Rehearsal_Pages {
 			return;
 		}
 
+		// idor-guard: stored library page; post type page verified above.
 		wp_update_post(
 			array(
 				'ID'           => $page_id,
