@@ -88,7 +88,13 @@ final class Choir_Rehearsal_Recording {
 		}
 
 		$post_id = isset( $_POST['post_id'] ) ? absint( wp_unslash( $_POST['post_id'] ) ) : 0;
-		if ( $post_id <= 0 || ! current_user_can( 'edit_post', $post_id ) ) {
+		$song    = get_post( $post_id );
+		if (
+			$post_id <= 0
+			|| ! $song instanceof WP_Post
+			|| Choir_Rehearsal_Post_Types::SONG !== $song->post_type
+			|| ! current_user_can( 'edit_post', $post_id )
+		) {
 			wp_send_json_error(
 				array( 'message' => __( 'You are not allowed to upload recordings for this song.', 'compath-choir-rehearsal' ) ),
 				403
@@ -130,8 +136,7 @@ final class Choir_Rehearsal_Recording {
 		require_once ABSPATH . 'wp-admin/includes/image.php';
 
 		$voice_slug = isset( $_POST['voice'] ) ? sanitize_key( wp_unslash( (string) $_POST['voice'] ) ) : 'other';
-		$song       = get_post( $post_id );
-		$song_title = $song instanceof WP_Post ? $song->post_title : __( 'Song', 'compath-choir-rehearsal' );
+		$song_title = $song->post_title;
 		$voice_lbl  = Choir_Rehearsal_Voice_Types::get_label( $voice_slug );
 		$extension  = self::extension_from_filename( (string) ( $file['name'] ?? '' ), (string) ( $file['type'] ?? '' ) );
 		$filename   = self::build_filename( $song_title, $voice_lbl, $extension );

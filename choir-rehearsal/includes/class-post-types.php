@@ -105,7 +105,7 @@ final class Choir_Rehearsal_Post_Types {
 				'single'            => true,
 				'show_in_rest'      => true,
 				'auth_callback'     => $can_edit_meta,
-				'sanitize_callback' => 'absint',
+				'sanitize_callback' => array( self::class, 'sanitize_linked_audio_id' ),
 			)
 		);
 
@@ -117,7 +117,7 @@ final class Choir_Rehearsal_Post_Types {
 				'single'            => true,
 				'show_in_rest'      => true,
 				'auth_callback'     => $can_edit_meta,
-				'sanitize_callback' => 'absint',
+				'sanitize_callback' => array( self::class, 'sanitize_linked_pdf_id' ),
 			)
 		);
 
@@ -390,5 +390,196 @@ final class Choir_Rehearsal_Post_Types {
 		}
 
 		return Choir_Rehearsal_Voice_Types::get_label( $slug );
+	}
+
+	/**
+	 * Whether a submitted track row belongs to this song and the user may change it.
+	 *
+	 * Callers pass the loaded row so the rule can be tested without WordPress.
+	 * `allowed` is the result of current_user_can() for edit_post or delete_post.
+	 *
+	 * @param array{exists?:bool,post_type?:string,post_parent?:int,allowed?:bool} $track
+	 */
+	public static function submitted_track_belongs_to_song( int $track_id, int $song_id, array $track ): bool {
+		if ( $track_id <= 0 || $song_id <= 0 || empty( $track['exists'] ) || empty( $track['allowed'] ) ) {
+			return false;
+		}
+
+		if ( self::TRACK !== (string) ( $track['post_type'] ?? '' ) ) {
+			return false;
+		}
+
+		return (int) ( $track['post_parent'] ?? 0 ) === $song_id;
+	}
+
+	/**
+	 * Whether a submitted attachment may be stored on a song or track.
+	 *
+	 * A new file must be an attachment of the expected kind that the user can edit.
+	 * A file already linked to a song the user can edit may stay linked on save.
+	 *
+	 * @param array{exists?:bool,post_type?:string,mime?:string,can_edit?:bool} $attachment
+	 */
+	public static function submitted_attachment_may_be_linked( array $attachment, string $kind, bool $already_linked ): bool {
+		if ( empty( $attachment['exists'] ) || 'attachment' !== (string) ( $attachment['post_type'] ?? '' ) ) {
+			return false;
+		}
+
+		$mime = (string) ( $attachment['mime'] ?? '' );
+		if ( 'pdf' === $kind ) {
+			$mime_ok = 'application/pdf' === $mime;
+		} elseif ( 'audio' === $kind ) {
+			$mime_ok = str_starts_with( $mime, 'audio/' ) || 'video/webm' === $mime;
+		} else {
+			return false;
+		}
+
+		if ( ! $mime_ok ) {
+			return false;
+		}
+
+		return ! empty( $attachment['can_edit'] ) || $already_linked;
+	}
+
+	public static function user_may_update_track( int $track_id, int $song_id ): bool {
+		return self::user_may_change_track( $track_id, $song_id, 'edit_post' );
+	}
+
+	public static function user_may_delete_track( int $track_id, int $song_id ): bool {
+		return self::user_may_change_track( $track_id, $song_id, 'delete_post' );
+	}
+
+	public static function sanitize_linked_audio_id( $value ): int {
+		$audio_id = absint( $value );
+		if ( $audio_id <= 0 || ! self::user_may_link_audio( $audio_id ) ) {
+			return 0;
+		}
+
+		return $audio_id;
+	}
+
+	public static function sanitize_linked_pdf_id( $value ): int {
+		$pdf_id = absint( $value );
+		if ( $pdf_id <= 0 || ! self::user_may_link_pdf( $pdf_id ) ) {
+			return 0;
+		}
+
+		return $pdf_id;
+	}
+
+	public static function user_may_link_audio( int $audio_id, int $song_id = 0, int $track_id = 0 ): bool {
+		if ( $audio_id <= 0 ) {
+			return false;
+		}
+
+		$already = false;
+		if ( $track_id > 0 && $song_id > 0 && self::user_may_update_track( $track_id, $song_id ) ) {
+			$already = (int) get_post_meta( $track_id, '_choir_audio_id', true ) === $audio_id;
+		}
+		if ( ! $already ) {
+			$already = self::attachment_is_on_editable_song( $audio_id, '_choir_audio_id', self::TRACK );
+		}
+
+		return self::submitted_attachment_may_be_linked( self::attachment_snapshot( $audio_id ), 'audio', $already );
+	}
+
+	public static function user_may_link_pdf( int $pdf_id, int $song_id = 0 ): bool {
+		if ( $pdf_id <= 0 ) {
+			return false;
+		}
+
+		$already = false;
+		if ( $song_id > 0 && current_user_can( 'edit_post', $song_id ) && self::get_score_pdf_id( $song_id ) === $pdf_id ) {
+			$song = get_post( $song_id );
+			$already = $song instanceof WP_Post && self::SONG === $song->post_type;
+		}
+		if ( ! $already ) {
+			$already = self::attachment_is_on_editable_song( $pdf_id, '_choir_score_pdf_id', self::SONG );
+		}
+
+		return self::submitted_attachment_may_be_linked( self::attachment_snapshot( $pdf_id ), 'pdf', $already );
+	}
+
+	private static function user_may_change_track( int $track_id, int $song_id, string $cap ): bool {
+		$track = get_post( $track_id );
+
+		return self::submitted_track_belongs_to_song(
+			$track_id,
+			$song_id,
+			array(
+				'exists'      => $track instanceof WP_Post,
+				'post_type'   => $track instanceof WP_Post ? (string) $track->post_type : '',
+				'post_parent' => $track instanceof WP_Post ? (int) $track->post_parent : 0,
+				'allowed'     => $track instanceof WP_Post && current_user_can( $cap, $track_id ),
+			)
+		);
+	}
+
+	/**
+	 * @return array{exists:bool,post_type:string,mime:string,can_edit:bool}
+	 */
+	private static function attachment_snapshot( int $attachment_id ): array {
+		$post = get_post( $attachment_id );
+		$mime = $post instanceof WP_Post ? get_post_mime_type( $post ) : '';
+
+		return array(
+			'exists'    => $post instanceof WP_Post,
+			'post_type' => $post instanceof WP_Post ? (string) $post->post_type : '',
+			'mime'      => is_string( $mime ) ? $mime : '',
+			'can_edit'  => $post instanceof WP_Post && current_user_can( 'edit_post', $attachment_id ),
+		);
+	}
+
+	/**
+	 * True when this attachment is already the score or track audio of a song the user can edit.
+	 */
+	private static function attachment_is_on_editable_song( int $attachment_id, string $meta_key, string $owner_type ): bool {
+		if ( $attachment_id <= 0 ) {
+			return false;
+		}
+
+		$owner_ids = get_posts(
+			array(
+				'post_type'              => $owner_type,
+				'post_status'            => 'any',
+				'posts_per_page'         => -1,
+				'fields'                 => 'ids',
+				'no_found_rows'          => true,
+				'suppress_filters'       => true,
+				'update_post_meta_cache' => false,
+				'update_post_term_cache' => false,
+				'meta_query'             => array(
+					array(
+						'key'     => $meta_key,
+						'value'   => $attachment_id,
+						'compare' => '=',
+						'type'    => 'NUMERIC',
+					),
+				),
+			)
+		);
+
+		if ( ! is_array( $owner_ids ) ) {
+			return false;
+		}
+
+		foreach ( $owner_ids as $owner_id ) {
+			$owner_id = (int) $owner_id;
+			if ( self::TRACK === $owner_type ) {
+				$song_id = (int) wp_get_post_parent_id( $owner_id );
+				$song    = $song_id > 0 ? get_post( $song_id ) : null;
+				if ( $song instanceof WP_Post && self::SONG === $song->post_type && current_user_can( 'edit_post', $song_id ) ) {
+					return true;
+				}
+				continue;
+			}
+
+			$song = get_post( $owner_id );
+			if ( $song instanceof WP_Post && self::SONG === $song->post_type && current_user_can( 'edit_post', $owner_id ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 }
