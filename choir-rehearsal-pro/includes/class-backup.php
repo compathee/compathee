@@ -709,6 +709,7 @@ final class Choir_Rehearsal_Pro_Backup {
 			if ( is_array( $pdf ) && ! empty( $pdf['zip_path'] ) ) {
 				$pdf_id = self::import_zip_media( $zip, (string) $pdf['zip_path'], $title . ' — PDF' );
 				if ( $pdf_id > 0 ) {
+					// idor-guard: pdf id is a new attachment sideloaded from this backup zip.
 					update_post_meta( (int) $song_id, '_choir_score_pdf_id', $pdf_id );
 				}
 			}
@@ -744,6 +745,7 @@ final class Choir_Rehearsal_Pro_Backup {
 				if ( is_array( $audio ) && ! empty( $audio['zip_path'] ) ) {
 					$audio_id = self::import_zip_media( $zip, (string) $audio['zip_path'], $track_title );
 					if ( $audio_id > 0 ) {
+						// idor-guard: audio id is a new attachment sideloaded from this backup zip.
 						update_post_meta( (int) $track_id, '_choir_audio_id', $audio_id );
 					}
 				}
@@ -836,14 +838,23 @@ final class Choir_Rehearsal_Pro_Backup {
 			return;
 		}
 
+		$song = get_post( $song_id );
+		if ( ! $song instanceof WP_Post || Choir_Rehearsal_Post_Types::SONG !== $song->post_type ) {
+			return;
+		}
+
 		$tracks = Choir_Rehearsal_Post_Types::get_tracks_for_song( $song_id );
 		$attachment_ids = array();
 
 		foreach ( $tracks as $track ) {
+			if ( Choir_Rehearsal_Post_Types::TRACK !== $track->post_type || (int) $track->post_parent !== $song_id ) {
+				continue;
+			}
 			$audio_id = (int) get_post_meta( (int) $track->ID, '_choir_audio_id', true );
 			if ( $audio_id > 0 ) {
 				$attachment_ids[ $audio_id ] = $audio_id;
 			}
+			// idor-guard: choir_track whose parent is this choir_song. Import requires manage_options.
 			wp_delete_post( (int) $track->ID, true );
 		}
 
@@ -852,9 +863,15 @@ final class Choir_Rehearsal_Pro_Backup {
 			$attachment_ids[ $pdf_id ] = $pdf_id;
 		}
 
+		// idor-guard: post type choir_song re-checked above. Id comes from a slug lookup of that type.
 		wp_delete_post( $song_id, true );
 
 		foreach ( $attachment_ids as $attachment_id ) {
+			$attachment = get_post( (int) $attachment_id );
+			if ( ! $attachment instanceof WP_Post || 'attachment' !== $attachment->post_type ) {
+				continue;
+			}
+			// idor-guard: attachment stored on this song or its tracks. Non-attachments are skipped.
 			wp_delete_attachment( (int) $attachment_id, true );
 		}
 	}

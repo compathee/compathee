@@ -115,7 +115,7 @@ check('track delete is guarded before wp_delete_post', is_int($delete_at) && is_
 check(
 	'wp_update_post sits inside the ownership check',
 	(bool) preg_match(
-		'/if \( \$track_id > 0 && Choir_Rehearsal_Post_Types::user_may_update_track\( \$track_id, \$post_id \) \) \{\s*\$track_data\[\'ID\'\] = \$track_id;\s*\$new_id\s+= wp_update_post\( \$track_data, true \);/s',
+		'/if \( \$track_id > 0 && Choir_Rehearsal_Post_Types::user_may_update_track\( \$track_id, \$post_id \) \) \{\s*\$track_data\[\'ID\'\] = \$track_id;\s*(?:\/\/[^\n]*\n\s*)?\$new_id\s+= wp_update_post\( \$track_data, true \);/s',
 		$admin
 	)
 );

@@ -1187,6 +1187,7 @@ final class Choir_Rehearsal_Admin {
 					// The existing score stays; it is not cleared and the file is not changed.
 					$may_link_pdf = Choir_Rehearsal_Post_Types::user_may_link_pdf( $pdf_id, $post_id );
 					if ( $may_link_pdf && Choir_Rehearsal_Score_Rights::may_attach_pdf( $existing_pdf, $pdf_id, $rights_ok ) ) {
+						// idor-guard: user_may_link_pdf requires a PDF attachment the user can edit, or the score already on this song.
 						update_post_meta( $post_id, '_choir_score_pdf_id', $pdf_id );
 						if ( $pdf_id !== $existing_pdf ) {
 							update_post_meta( $post_id, '_choir_score_rights_confirmed_at', time() );
@@ -1298,6 +1299,7 @@ final class Choir_Rehearsal_Admin {
 
 			if ( $track_id > 0 && Choir_Rehearsal_Post_Types::user_may_update_track( $track_id, $post_id ) ) {
 				$track_data['ID'] = $track_id;
+				// idor-guard: user_may_update_track requires an existing choir_track of this song and edit_post.
 				$new_id           = wp_update_post( $track_data, true );
 			} else {
 				$new_id = wp_insert_post( $track_data, true );
@@ -1313,6 +1315,7 @@ final class Choir_Rehearsal_Admin {
 				update_post_meta( (int) $new_id, '_choir_youtube_url', $youtube_url );
 				delete_post_meta( (int) $new_id, '_choir_audio_id' );
 			} else {
+				// idor-guard: user_may_link_audio accepted this attachment before the track was saved.
 				update_post_meta( (int) $new_id, '_choir_audio_id', $audio_id );
 				delete_post_meta( (int) $new_id, '_choir_youtube_url' );
 			}
@@ -1327,6 +1330,7 @@ final class Choir_Rehearsal_Admin {
 			if ( ! Choir_Rehearsal_Post_Types::user_may_delete_track( $existing_id, $post_id ) ) {
 				continue;
 			}
+			// idor-guard: user_may_delete_track requires a choir_track of this song and delete_post.
 			wp_delete_post( $existing_id, true );
 		}
 	}

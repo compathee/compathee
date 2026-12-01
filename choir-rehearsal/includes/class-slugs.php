@@ -80,6 +80,7 @@ final class Choir_Rehearsal_Slugs {
 		);
 
 		remove_action( 'save_post_' . Choir_Rehearsal_Post_Types::SONG, array( self::class, 'ensure_latin_slug_after_save' ), 5 );
+		// idor-guard: save_post for this song; post type choir_song checked above. Slug only.
 		wp_update_post(
 			array(
 				'ID'        => $post_id,
@@ -117,6 +118,7 @@ final class Choir_Rehearsal_Slugs {
 				self::latin_slug_from_title_or_slug( (string) $song->post_title, (string) $song->post_name ) ?: self::fallback_slug( (int) $song->ID ),
 				(int) $song->ID
 			);
+			// idor-guard: $song comes from a choir_song query in this function. Slug only.
 			$result = wp_update_post(
 				array(
 					'ID'        => (int) $song->ID,
