@@ -52,9 +52,11 @@ FTP нужен только когда меняется сам `product-page.htm
 | [product-page.html](product-page.html) | Оболочка (JS) — загрузить как `index.html` **один раз** |
 | [product-data.json](product-data.json) | **Контент страницы** — редактировать при каждом релизе |
 | [product-page.md](product-page.md) | Markdown-копия (справочно) |
-| [deploy/.htaccess](deploy/.htaccess) | Apache: index + права |
+| [deploy/.htaccess](deploy/.htaccess) | Apache сайта: индекс, HTTPS 308, `/api/`, девять редиректов `?lang=`, MIME и security headers |
 | [deploy/api/feedback.php](deploy/api/feedback.php) | Приём отзывов плагина → Jira + письмо. URL: `https://rehearsal.compath.ee/api/feedback.php` |
 | [deploy/api/README.md](deploy/api/README.md) | Куда класть скрипт и файл секретов (не в git) |
+
+Блок cPanel MultiPHP INI (`# BEGIN cPanel-generated php ini directives` … `# END …`, путь `error_log` аккаунта) в git не хранится — его пишет хостинг. Перед FTP workflow скачивает живой `.htaccess` и оставляет этот блок над правилами из репозитория, чтобы заливка его не стёрла. Если живой файл прочитать не удалось, деплой останавливается и не заменяет `.htaccess`.
 
 ## FTP secrets (один раз)
 

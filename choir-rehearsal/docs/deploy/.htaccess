@@ -1,5 +1,36 @@
+# --- rehearsal site rules (from dist/.htaccess) ---
 DirectoryIndex index.html index.htm
 Options -Indexes +FollowSymLinks
+
+<IfModule mod_rewrite.c>
+	RewriteEngine On
+	# HTTP -> HTTPS (308 preserves POST method/body for api/feedback.php)
+	RewriteCond %{HTTPS} !=on
+	RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+	RewriteRule ^ https://rehearsal.compath.ee%{REQUEST_URI} [R=308,L] # // pragma: allowlist secret
+	# Never rewrite /api/ (feedback relay, config)
+	RewriteRule ^api/ - [L]
+	# ?lang=xx becomes the clean language URL. A cookie lets the browser remember it.
+	# Browser-language detection is not done here; crawlers must see the URL they requested.
+	RewriteCond %{QUERY_STRING} (?:^|&)lang=(?:en|eng)(?:&|$) [NC]
+	RewriteRule ^ /? [R=301,L,CO=choir-rehearsal-lang:en:rehearsal.compath.ee:525600:/] # // pragma: allowlist secret
+	RewriteCond %{QUERY_STRING} (?:^|&)lang=(?:et|est)(?:&|$) [NC]
+	RewriteRule ^ /et/? [R=301,L,CO=choir-rehearsal-lang:et:rehearsal.compath.ee:525600:/] # // pragma: allowlist secret
+	RewriteCond %{QUERY_STRING} (?:^|&)lang=(?:ru|rus)(?:&|$) [NC]
+	RewriteRule ^ /ru/? [R=301,L,CO=choir-rehearsal-lang:ru:rehearsal.compath.ee:525600:/] # // pragma: allowlist secret
+	RewriteCond %{QUERY_STRING} (?:^|&)lang=(?:de|deu|ger)(?:&|$) [NC]
+	RewriteRule ^ /de/? [R=301,L,CO=choir-rehearsal-lang:de:rehearsal.compath.ee:525600:/] # // pragma: allowlist secret
+	RewriteCond %{QUERY_STRING} (?:^|&)lang=(?:fr|fra|fre)(?:&|$) [NC]
+	RewriteRule ^ /fr/? [R=301,L,CO=choir-rehearsal-lang:fr:rehearsal.compath.ee:525600:/] # // pragma: allowlist secret
+	RewriteCond %{QUERY_STRING} (?:^|&)lang=(?:it|ita)(?:&|$) [NC]
+	RewriteRule ^ /it/? [R=301,L,CO=choir-rehearsal-lang:it:rehearsal.compath.ee:525600:/] # // pragma: allowlist secret
+	RewriteCond %{QUERY_STRING} (?:^|&)lang=(?:es|esp|spa)(?:&|$) [NC]
+	RewriteRule ^ /es/? [R=301,L,CO=choir-rehearsal-lang:es:rehearsal.compath.ee:525600:/] # // pragma: allowlist secret
+	RewriteCond %{QUERY_STRING} (?:^|&)lang=(?:sv|swe)(?:&|$) [NC]
+	RewriteRule ^ /sv/? [R=301,L,CO=choir-rehearsal-lang:sv:rehearsal.compath.ee:525600:/] # // pragma: allowlist secret
+	RewriteCond %{QUERY_STRING} (?:^|&)lang=(?:fi|fin)(?:&|$) [NC]
+	RewriteRule ^ /fi/? [R=301,L,CO=choir-rehearsal-lang:fi:rehearsal.compath.ee:525600:/] # // pragma: allowlist secret
+</IfModule>
 
 <IfModule mod_authz_core.c>
 	Require all granted
@@ -8,4 +39,19 @@ Options -Indexes +FollowSymLinks
 <IfModule mod_authz_host.c>
 	Order allow,deny
 	Allow from all
+</IfModule>
+
+<IfModule mod_mime.c>
+	AddType image/svg+xml .svg
+	AddType application/manifest+json .webmanifest
+	AddType image/x-icon .ico
+</IfModule>
+
+<IfModule mod_headers.c>
+	# Start with max-age=300; raise to 31536000; includeSubDomains after burn-in
+	Header always set Strict-Transport-Security "max-age=300"
+	Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://cdn.jsdelivr.net; manifest-src 'self'; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; upgrade-insecure-requests"
+	Header always set X-Content-Type-Options "nosniff"
+	Header always set Referrer-Policy "strict-origin-when-cross-origin"
+	Header always set X-Frame-Options "SAMEORIGIN"
 </IfModule>
