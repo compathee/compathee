@@ -102,24 +102,50 @@ $upload_at = strpos($workflow, 'SamKirkland/FTP-Deploy-Action');
 check(
 	'deploy strips allowlist comments, then prepends the live cPanel block',
 	$copy_at !== false
-	&& count($script_hits) === 2
+	&& count($script_hits) === 3
 	&& $upload_at !== false
 	&& $copy_at < $script_hits[0]
 	&& $script_hits[0] < $script_hits[1]
-	&& $script_hits[1] < $upload_at
+	&& $script_hits[2] < $upload_at
 	&& str_contains($workflow, '--strip-allowlist')
+	&& str_contains($workflow, '--classify-fetch')
 	&& str_contains($workflow, 'refusing to upload a copy that would drop the cPanel PHP INI block')
 );
+$acquire_at = strpos($workflow, 'rehearsal-deploy-lock.sh acquire');
+$release_at = strpos($workflow, 'rehearsal-deploy-lock.sh release');
 check(
-	'deploys wait instead of overlapping',
-	preg_match('/^concurrency:\n  group: \$\{\{ github\.workflow \}\}\n  cancel-in-progress: false\n/m', $workflow) === 1
+	'deploys wait on an ftp lock instead of a one-slot queue',
+	!preg_match('/^concurrency:/m', $workflow)
+	&& $acquire_at !== false
+	&& $release_at !== false
+	&& $acquire_at < $copy_at
+	&& $upload_at < $release_at
+	&& str_contains($workflow, "if: always()\n")
+);
+$classify = $root . '/scripts/preserve-cpanel-htaccess.py';
+$log_dir = sys_get_temp_dir() . '/rehearsal-lftp-' . getmypid();
+mkdir($log_dir);
+
+function classify_log(string $script, string $dir, string $name, string $body): int {
+	$path = $dir . '/' . $name;
+	file_put_contents($path, $body);
+	exec('python3 ' . escapeshellarg($script) . ' --classify-fetch ' . escapeshellarg($path) . ' 2>&1', $out, $code);
+	return $code;
+}
+
+check(
+	'get of a missing htaccess is absent',
+	classify_log($classify, $log_dir, 'missing.log', "get: Access failed: 550 .htaccess: No such file or directory\n") === 0
 );
 check(
-	'a permission failure is not treated as a missing file',
-	str_contains($workflow, "grep -E -qi 'no such file|not found'")
-	&& str_contains($workflow, "grep -E -qi 'permission denied|access denied'")
-	&& !str_contains($workflow, 'get: Access failed: 550')
+	'a missing remote directory is not a missing htaccess',
+	classify_log($classify, $log_dir, 'cd.log', "cd: Access failed: 550 /domains/example/public_html: No such file or directory\n") === 1
 );
+check(
+	'an unreadable htaccess is not treated as absent',
+	classify_log($classify, $log_dir, 'denied.log', "get: Access failed: 550 .htaccess: Permission denied\n") === 1
+);
+exec('rm -rf ' . escapeshellarg($log_dir));
 
 $block = implode("\n", array(
 	'# BEGIN cPanel-generated php ini directives, do not edit',

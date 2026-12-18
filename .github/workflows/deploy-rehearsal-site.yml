@@ -9,12 +9,6 @@ on:
       - '.github/workflows/deploy-rehearsal-site.yml'
   workflow_dispatch:
 
-# One deploy at a time. A second run waits, so it cannot read .htaccess
-# while another run is replacing it and then upload a stale cPanel block.
-concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: false
-
 jobs:
   deploy-site:
     runs-on: ubuntu-latest
@@ -22,6 +16,20 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
+      # GitHub cancels a pending concurrency run when a newer one arrives.
+      # Stay in progress and wait on an FTP lock so a main deploy is not dropped.
+      - name: Wait for the deploy lock
+        env:
+          FTP_SERVER: ${{ secrets.REHEARSAL_FTP_SERVER }}
+          FTP_USER: ${{ secrets.REHEARSAL_FTP_USERNAME }}
+          FTP_PASS: ${{ secrets.REHEARSAL_FTP_PASSWORD }}
+          FTP_DIR: ${{ secrets.REHEARSAL_FTP_REMOTE_DIR }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y lftp
+          bash scripts/rehearsal-deploy-lock.sh acquire
 
       - name: Prepare static shell (loads content from GitHub at runtime)
         run: |
@@ -66,8 +74,7 @@ jobs:
           set -e
           if [[ -s "$remote" && "$status" -eq 0 ]]; then
             python3 scripts/preserve-cpanel-htaccess.py "$remote" deploy/.htaccess
-          elif grep -E -qi 'no such file|not found' "$log" \
-            && ! grep -E -qi 'permission denied|access denied' "$log"; then
+          elif python3 scripts/preserve-cpanel-htaccess.py --classify-fetch "$log"; then
             echo "Remote .htaccess is absent; uploading site rules only."
           else
             echo "Could not read the live .htaccess; refusing to upload a copy that would drop the cPanel PHP INI block."
@@ -114,6 +121,19 @@ jobs:
           chmod 644 health.txt
           bye
           EOF
+
+      - name: Release the deploy lock
+        if: always()
+        env:
+          FTP_SERVER: ${{ secrets.REHEARSAL_FTP_SERVER }}
+          FTP_USER: ${{ secrets.REHEARSAL_FTP_USERNAME }}
+          FTP_PASS: ${{ secrets.REHEARSAL_FTP_PASSWORD }}
+          FTP_DIR: ${{ secrets.REHEARSAL_FTP_REMOTE_DIR }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y lftp
+          bash scripts/rehearsal-deploy-lock.sh release
 
       - name: Verify health.txt is reachable
         run: |

@@ -65,7 +65,35 @@ def merge(remote: bytes | None, site: bytes) -> bytes:
     return block + extra + body
 
 
+def htaccess_fetch_result(log: str) -> str:
+    """Return 'absent' only when get of .htaccess itself says the file is missing.
+
+    A failed cd often logs 'No such file or directory' for the remote directory.
+    That is not an absent .htaccess, and uploading would drop the cPanel block.
+    """
+    lowered = log.lower()
+    if "permission denied" in lowered or "access denied" in lowered:
+        return "refuse"
+    for line in log.splitlines():
+        line_l = line.lower()
+        if line_l.startswith("cd:") and "access failed" in line_l:
+            return "refuse"
+    for line in log.splitlines():
+        line_l = line.lower()
+        if not line_l.startswith("get:"):
+            continue
+        if ".htaccess" not in line_l:
+            continue
+        if "no such file" in line_l or "not found" in line_l:
+            return "absent"
+    return "refuse"
+
+
 def main(argv: list[str]) -> int:
+    if len(argv) == 3 and argv[1] == "--classify-fetch":
+        result = htaccess_fetch_result(Path(argv[2]).read_text(encoding="utf-8", errors="replace"))
+        print(result)
+        return 0 if result == "absent" else 1
     if len(argv) == 3 and argv[1] == "--strip-allowlist":
         path = Path(argv[2])
         path.write_bytes(strip_allowlist(path.read_bytes()))
@@ -77,6 +105,10 @@ def main(argv: list[str]) -> int:
         )
         print(
             "       preserve-cpanel-htaccess.py --strip-allowlist HTACCESS",
+            file=sys.stderr,
+        )
+        print(
+            "       preserve-cpanel-htaccess.py --classify-fetch LFTP_LOG",
             file=sys.stderr,
         )
         return 2
