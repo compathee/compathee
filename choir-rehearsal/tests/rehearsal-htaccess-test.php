@@ -110,6 +110,16 @@ check(
 	&& str_contains($workflow, '--strip-allowlist')
 	&& str_contains($workflow, 'refusing to upload a copy that would drop the cPanel PHP INI block')
 );
+check(
+	'deploys wait instead of overlapping',
+	preg_match('/^concurrency:\n  group: \$\{\{ github\.workflow \}\}\n  cancel-in-progress: false\n/m', $workflow) === 1
+);
+check(
+	'a permission failure is not treated as a missing file',
+	str_contains($workflow, "grep -E -qi 'no such file|not found'")
+	&& str_contains($workflow, "grep -E -qi 'permission denied|access denied'")
+	&& !str_contains($workflow, 'get: Access failed: 550')
+);
 
 $block = implode("\n", array(
 	'# BEGIN cPanel-generated php ini directives, do not edit',

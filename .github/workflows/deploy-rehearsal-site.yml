@@ -9,6 +9,12 @@ on:
       - '.github/workflows/deploy-rehearsal-site.yml'
   workflow_dispatch:
 
+# One deploy at a time. A second run waits, so it cannot read .htaccess
+# while another run is replacing it and then upload a stale cPanel block.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
   deploy-site:
     runs-on: ubuntu-latest
@@ -60,7 +66,8 @@ jobs:
           set -e
           if [[ -s "$remote" && "$status" -eq 0 ]]; then
             python3 scripts/preserve-cpanel-htaccess.py "$remote" deploy/.htaccess
-          elif grep -E -q 'get: Access failed: 550.*\.htaccess' "$log"; then
+          elif grep -E -qi 'no such file|not found' "$log" \
+            && ! grep -E -qi 'permission denied|access denied' "$log"; then
             echo "Remote .htaccess is absent; uploading site rules only."
           else
             echo "Could not read the live .htaccess; refusing to upload a copy that would drop the cPanel PHP INI block."
