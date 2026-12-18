@@ -17,15 +17,71 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      # GitHub cancels a pending concurrency run when a newer one arrives.
+      # Stay in progress and wait on an FTP lock so a main deploy is not dropped.
+      - name: Wait for the deploy lock
+        env:
+          FTP_SERVER: ${{ secrets.REHEARSAL_FTP_SERVER }}
+          FTP_USER: ${{ secrets.REHEARSAL_FTP_USERNAME }}
+          FTP_PASS: ${{ secrets.REHEARSAL_FTP_PASSWORD }}
+          FTP_DIR: ${{ secrets.REHEARSAL_FTP_REMOTE_DIR }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y lftp
+          bash scripts/rehearsal-deploy-lock.sh acquire
+
       - name: Prepare static shell (loads content from GitHub at runtime)
         run: |
           set -euo pipefail
           mkdir -p deploy
           cp choir-rehearsal/docs/product-page.html deploy/index.html
           cp choir-rehearsal/docs/deploy/.htaccess deploy/.htaccess
+          # Drop secret-scanner allowlist comments. The uploaded rules match the live file.
+          python3 scripts/preserve-cpanel-htaccess.py --strip-allowlist deploy/.htaccess
           cp choir-rehearsal/docs/deploy/health.txt deploy/health.txt
           ls -la deploy/
           echo "Shell deployed once — page content comes from product-data.json on GitHub"
+
+      # The cPanel MultiPHP INI block (account error_log path) is not in git.
+      # Prepend whatever is on the server so this upload does not delete it.
+      # If the live file cannot be read, stop before FTP replaces .htaccess.
+      - name: Preserve live cPanel PHP INI block
+        env:
+          FTP_SERVER: ${{ secrets.REHEARSAL_FTP_SERVER }}
+          FTP_USER: ${{ secrets.REHEARSAL_FTP_USERNAME }}
+          FTP_PASS: ${{ secrets.REHEARSAL_FTP_PASSWORD }}
+          FTP_DIR: ${{ secrets.REHEARSAL_FTP_REMOTE_DIR }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y lftp
+          remote=/tmp/rehearsal-live.htaccess
+          log=/tmp/rehearsal-lftp-get.log
+          rm -f "$remote" "$log"
+          set +e
+          lftp -u "${FTP_USER}","${FTP_PASS}" "${FTP_SERVER}" >"$log" 2>&1 <<EOF
+          set ssl:verify-certificate no
+          set ftp:ssl-force true
+          set ftp:ssl-protect-data true
+          set cmd:fail-exit yes
+          set xfer:clobber yes
+          cd ${FTP_DIR}
+          get .htaccess -o ${remote}
+          bye
+          EOF
+          status=$?
+          set -e
+          if [[ -s "$remote" && "$status" -eq 0 ]]; then
+            python3 scripts/preserve-cpanel-htaccess.py "$remote" deploy/.htaccess
+          elif python3 scripts/preserve-cpanel-htaccess.py --classify-fetch "$log"; then
+            echo "Remote .htaccess is absent; uploading site rules only."
+          else
+            echo "Could not read the live .htaccess; refusing to upload a copy that would drop the cPanel PHP INI block."
+            rm -f "$remote" "$log"
+            exit 1
+          fi
+          rm -f "$remote" "$log"
 
       - name: Deploy to rehearsal.compath.ee (FTP/FTPS)
         uses: SamKirkland/FTP-Deploy-Action@v4.3.6
@@ -65,6 +121,21 @@ jobs:
           chmod 644 health.txt
           bye
           EOF
+
+      - name: Release the deploy lock
+        if: always()
+        env:
+          FTP_SERVER: ${{ secrets.REHEARSAL_FTP_SERVER }}
+          FTP_USER: ${{ secrets.REHEARSAL_FTP_USERNAME }}
+          FTP_PASS: ${{ secrets.REHEARSAL_FTP_PASSWORD }}
+          FTP_DIR: ${{ secrets.REHEARSAL_FTP_REMOTE_DIR }}
+        run: |
+          set -euo pipefail
+          if ! command -v lftp >/dev/null 2>&1; then
+            echo "lftp is already absent, so this runner did not take the deploy lock."
+            exit 0
+          fi
+          bash scripts/rehearsal-deploy-lock.sh release
 
       - name: Verify health.txt is reachable
         run: |
