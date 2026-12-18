@@ -53,6 +53,7 @@ set ftp:ssl-protect-data ${ssl_force}
 set cmd:fail-exit ${fail_exit}
 set net:max-retries 1
 set net:timeout 30
+set xfer:clobber on
 cd "${FTP_DIR}"
 ${cmds}
 bye
@@ -66,16 +67,29 @@ write_stamp() {
 	printf '%s %s\n' "$run_id" "$(date +%s)" >"$stamp_local"
 }
 
-# 0 = stamp saved, 10 = get says the stamp file is absent, 2 = other failure.
+# Download over any previous local copy. lftp refuses to replace a file
+# unless clobber is on, and a failed verify used to rename the claim back.
+fetch_to() {
+	local remote="$1"
+	local local_path="$2"
+	rm -f "$local_path"
+	lftp_exec yes "get ${remote} -o ${local_path}"
+}
+
+# 0 = usable stamp, 10 = missing or empty/unreadable stamp, 2 = other failure.
 read_remote_stamp() {
-	rm -f "$stamp_remote"
-	if lftp_exec yes "get .deploy-lock/stamp -o ${stamp_remote}" && [[ -s "$stamp_remote" ]]; then
-		return 0
+	if ! fetch_to ".deploy-lock/stamp" "$stamp_remote"; then
+		if [[ -f "$lftp_log" ]] && grep -E -qi '^get:.*(no such file|not found)' "$lftp_log"; then
+			return 10
+		fi
+		return 2
 	fi
-	if [[ -f "$lftp_log" ]] && grep -E -qi '^get:.*(no such file|not found)' "$lftp_log"; then
+	local epoch
+	epoch="$(stamp_epoch)"
+	if [[ ! -s "$stamp_remote" || ! "$epoch" =~ ^[0-9]+$ ]]; then
 		return 10
 	fi
-	return 2
+	return 0
 }
 
 stamp_epoch() {
@@ -110,7 +124,7 @@ steal_matching_stamp() {
 		echo "Another run claimed the deploy lock; not stealing."
 		return 0
 	fi
-	if ! lftp_exec yes "get ${claim_name} -o ${stamp_remote}"; then
+	if ! fetch_to "$claim_name" "$stamp_remote"; then
 		restore_claim
 		return 0
 	fi
@@ -123,10 +137,23 @@ steal_matching_stamp() {
 	drop_claim_and_dir
 }
 
-# Remove a lock directory only when it still has no stamp file.
+# Remove a lock with no usable stamp, including a leftover stamp.claim.* file
+# that would make rmdir fail forever.
 steal_empty_lock() {
-	echo "Removing a rehearsal deploy lock that has no stamp."
-	lftp_exec yes "rmdir .deploy-lock" || true
+	set +e
+	read_remote_stamp
+	local status=$?
+	set -e
+	if [[ "$status" -eq 0 ]]; then
+		echo "A usable deploy lock stamp appeared; leaving it."
+		return 0
+	fi
+	if [[ "$status" -ne 10 ]]; then
+		echo "Could not confirm the deploy lock is empty; leaving it."
+		return 0
+	fi
+	echo "Removing an abandoned rehearsal deploy lock."
+	lftp_exec no $'rm .deploy-lock/stamp\nglob rm .deploy-lock/stamp.claim.*\nrmdir .deploy-lock' || true
 }
 
 acquire() {
@@ -183,7 +210,7 @@ release() {
 		echo "Could not claim the deploy lock for release."
 		return 0
 	fi
-	if ! lftp_exec yes "get ${claim_name} -o ${stamp_remote}"; then
+	if ! fetch_to "$claim_name" "$stamp_remote"; then
 		restore_claim
 		return 0
 	fi

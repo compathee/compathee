@@ -145,6 +145,12 @@ check(
 	&& str_contains($lock_body, 'return 2')
 	&& str_contains($lock_body, 'empty_since=""')
 );
+check(
+	'claim downloads replace the previous local stamp',
+	str_contains($lock_body, 'set xfer:clobber on')
+	&& str_contains($lock_body, 'rm -f "$local_path"')
+	&& str_contains($lock_body, 'glob rm .deploy-lock/stamp.claim.*')
+);
 $classify = $root . '/scripts/preserve-cpanel-htaccess.py';
 $log_dir = sys_get_temp_dir() . '/rehearsal-lftp-' . getmypid();
 mkdir($log_dir);
