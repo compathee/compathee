@@ -131,8 +131,10 @@ jobs:
           FTP_DIR: ${{ secrets.REHEARSAL_FTP_REMOTE_DIR }}
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y lftp
+          if ! command -v lftp >/dev/null 2>&1; then
+            echo "lftp is already absent, so this runner did not take the deploy lock."
+            exit 0
+          fi
           bash scripts/rehearsal-deploy-lock.sh release
 
       - name: Verify health.txt is reachable

@@ -3,30 +3,50 @@
 # GitHub cancels a pending run when a newer one arrives, even when
 # cancel-in-progress is false. This lock lets every run stay in progress
 # and wait. The stamp is this run's id, so release does not delete another
-# run's lock. A stamp older than STALE_SECONDS, or a lock with no stamp for
-# EMPTY_STEAL_SECONDS, is removed so a killed runner cannot block deploys.
+# run's lock.
+#
+# A stale stamp is claimed with FTP rename before it is deleted, and the
+# renamed bytes are checked again. Rename fails for every runner except one,
+# and a stamp that changed is renamed back, so a steal cannot drop a lock
+# another run has just taken. A missing stamp is removed only when get says
+# the file is absent. Transfer errors are not treated as an empty lock.
 set -euo pipefail
 
-action="${1:?usage: rehearsal-deploy-lock.sh acquire|release}"
-: "${FTP_SERVER:?}" "${FTP_USER:?}" "${FTP_PASS:?}" "${FTP_DIR:?}"
+action="${1:?usage: rehearsal-deploy-lock.sh acquire|release|defaults}"
 
 # Production deploys use FTPS. Tests can set REHEARSAL_FTP_SSL=no.
 ssl_force="${REHEARSAL_FTP_SSL:-yes}"
 run_id="${GITHUB_RUN_ID:-local-$$}"
-wait_seconds="${WAIT_SECONDS:-1200}"
 stale_seconds="${STALE_SECONDS:-1800}"
 empty_steal_seconds="${EMPTY_STEAL_SECONDS:-120}"
 poll_seconds="${LOCK_POLL_SECONDS:-15}"
+# Wait past the stale threshold so a crashed run's stamp can be reclaimed
+# before this run gives up.
+if [[ -n "${WAIT_SECONDS:-}" ]]; then
+	wait_seconds="${WAIT_SECONDS}"
+else
+	wait_seconds=$((stale_seconds + 300))
+fi
+if (( wait_seconds <= stale_seconds )); then
+	wait_seconds=$((stale_seconds + poll_seconds))
+fi
 stamp_local="${REHEARSAL_LOCK_STAMP:-/tmp/rehearsal-deploy-lock-stamp}"
 stamp_remote="${REHEARSAL_LOCK_REMOTE:-/tmp/rehearsal-deploy-lock-remote}"
+lftp_log="${REHEARSAL_LFTP_LOG:-/tmp/rehearsal-lftp-last.log}"
+claim_name=".deploy-lock/stamp.claim.${run_id}"
+
+if [[ "$action" == "defaults" ]]; then
+	printf '%s %s\n' "$wait_seconds" "$stale_seconds"
+	exit 0
+fi
+
+: "${FTP_SERVER:?}" "${FTP_USER:?}" "${FTP_PASS:?}" "${FTP_DIR:?}"
 
 lftp_exec() {
 	local fail_exit="$1"
 	local cmds="$2"
-	local log
-	log="$(mktemp)"
 	set +e
-	lftp -u "${FTP_USER}","${FTP_PASS}" "${FTP_SERVER}" >"$log" 2>&1 <<EOF
+	lftp -u "${FTP_USER}","${FTP_PASS}" "${FTP_SERVER}" >"$lftp_log" 2>&1 <<EOF
 set ssl:verify-certificate no
 set ftp:ssl-force ${ssl_force}
 set ftp:ssl-protect-data ${ssl_force}
@@ -39,7 +59,6 @@ bye
 EOF
 	local status=$?
 	set -e
-	rm -f "$log"
 	return "$status"
 }
 
@@ -47,46 +66,99 @@ write_stamp() {
 	printf '%s %s\n' "$run_id" "$(date +%s)" >"$stamp_local"
 }
 
+# 0 = stamp saved, 10 = get says the stamp file is absent, 2 = other failure.
 read_remote_stamp() {
 	rm -f "$stamp_remote"
-	if ! lftp_exec yes "get .deploy-lock/stamp -o ${stamp_remote}"; then
-		return 1
+	if lftp_exec yes "get .deploy-lock/stamp -o ${stamp_remote}" && [[ -s "$stamp_remote" ]]; then
+		return 0
 	fi
-	[[ -s "$stamp_remote" ]]
+	if [[ -f "$lftp_log" ]] && grep -E -qi '^get:.*(no such file|not found)' "$lftp_log"; then
+		return 10
+	fi
+	return 2
 }
 
-steal_lock() {
+stamp_epoch() {
+	awk '{print $2}' "$stamp_remote"
+}
+
+stamp_is_stale() {
+	local remote_epoch now
+	remote_epoch="$(stamp_epoch)"
+	now="$(date +%s)"
+	[[ "$remote_epoch" =~ ^[0-9]+$ ]] && (( now - remote_epoch > stale_seconds ))
+}
+
+# Move the stamp aside. Only one runner's rename succeeds.
+claim_stamp() {
+	lftp_exec yes "mv .deploy-lock/stamp ${claim_name}"
+}
+
+restore_claim() {
+	lftp_exec yes "mv ${claim_name} .deploy-lock/stamp" || true
+}
+
+drop_claim_and_dir() {
+	lftp_exec no "$(printf 'rm %s\nrmdir .deploy-lock\n' "$claim_name")" || true
+}
+
+# Delete a lock only when its stamp is still the stale bytes we observed.
+steal_matching_stamp() {
+	local expected
+	expected="$(cat "$stamp_remote")"
+	if ! claim_stamp; then
+		echo "Another run claimed the deploy lock; not stealing."
+		return 0
+	fi
+	if ! lftp_exec yes "get ${claim_name} -o ${stamp_remote}"; then
+		restore_claim
+		return 0
+	fi
+	if [[ "$(cat "$stamp_remote")" != "$expected" ]] || ! stamp_is_stale; then
+		echo "Deploy lock stamp changed; putting it back."
+		restore_claim
+		return 0
+	fi
 	echo "Removing a stale rehearsal deploy lock."
-	lftp_exec no $'rm .deploy-lock/stamp\nrmdir .deploy-lock' || true
+	drop_claim_and_dir
+}
+
+# Remove a lock directory only when it still has no stamp file.
+steal_empty_lock() {
+	echo "Removing a rehearsal deploy lock that has no stamp."
+	lftp_exec yes "rmdir .deploy-lock" || true
 }
 
 acquire() {
 	local deadline=$((SECONDS + wait_seconds))
 	local empty_since=""
+	local read_status
 	while true; do
 		write_stamp
 		if lftp_exec yes "$(printf 'mkdir .deploy-lock\nput %s -o .deploy-lock/stamp\n' "$stamp_local")"; then
 			echo "Rehearsal deploy lock acquired."
 			return 0
 		fi
-		if read_remote_stamp; then
+		set +e
+		read_remote_stamp
+		read_status=$?
+		set -e
+		if [[ "$read_status" -eq 0 ]]; then
 			empty_since=""
-			local remote_epoch
-			remote_epoch="$(awk '{print $2}' "$stamp_remote")"
-			local now
-			now="$(date +%s)"
-			if [[ "$remote_epoch" =~ ^[0-9]+$ ]] && (( now - remote_epoch > stale_seconds )); then
-				steal_lock
+			if stamp_is_stale; then
+				steal_matching_stamp
 				continue
 			fi
-		else
+		elif [[ "$read_status" -eq 10 ]]; then
 			if [[ -z "$empty_since" ]]; then
 				empty_since=$SECONDS
 			elif (( SECONDS - empty_since > empty_steal_seconds )); then
-				steal_lock
+				steal_empty_lock
 				empty_since=""
 				continue
 			fi
+		else
+			empty_since=""
 		fi
 		if (( SECONDS >= deadline )); then
 			echo "Timed out waiting for the rehearsal deploy lock." >&2
@@ -97,17 +169,30 @@ acquire() {
 }
 
 release() {
+	local expected_id
 	if ! read_remote_stamp; then
 		echo "No rehearsal deploy lock stamp to release."
 		return 0
 	fi
-	local remote_id
-	remote_id="$(awk '{print $1}' "$stamp_remote")"
-	if [[ "$remote_id" != "$run_id" ]]; then
+	expected_id="$(awk '{print $1}' "$stamp_remote")"
+	if [[ "$expected_id" != "$run_id" ]]; then
 		echo "Rehearsal deploy lock belongs to another run; leaving it."
 		return 0
 	fi
-	lftp_exec no $'rm .deploy-lock/stamp\nrmdir .deploy-lock' || true
+	if ! claim_stamp; then
+		echo "Could not claim the deploy lock for release."
+		return 0
+	fi
+	if ! lftp_exec yes "get ${claim_name} -o ${stamp_remote}"; then
+		restore_claim
+		return 0
+	fi
+	if [[ "$(awk '{print $1}' "$stamp_remote")" != "$run_id" ]]; then
+		echo "Deploy lock stamp changed during release; putting it back."
+		restore_claim
+		return 0
+	fi
+	drop_claim_and_dir
 	echo "Rehearsal deploy lock released."
 }
 
@@ -115,7 +200,7 @@ case "$action" in
 	acquire) acquire ;;
 	release) release ;;
 	*)
-		echo "usage: rehearsal-deploy-lock.sh acquire|release" >&2
+		echo "usage: rehearsal-deploy-lock.sh acquire|release|defaults" >&2
 		exit 2
 		;;
 esac

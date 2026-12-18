@@ -121,6 +121,29 @@ check(
 	&& $acquire_at < $copy_at
 	&& $upload_at < $release_at
 	&& str_contains($workflow, "if: always()\n")
+	&& str_contains($workflow, 'command -v lftp')
+);
+$lock_script = $root . '/scripts/rehearsal-deploy-lock.sh';
+$defaults = array();
+exec('bash ' . escapeshellarg($lock_script) . ' defaults 2>&1', $defaults, $defaults_code);
+$default_parts = preg_split('/\s+/', trim($defaults[0] ?? ''));
+check(
+	'a waiter outlasts a stale lock',
+	$defaults_code === 0
+	&& count($default_parts) === 2
+	&& (int) $default_parts[0] > (int) $default_parts[1]
+);
+$lock_body = (string) file_get_contents($lock_script);
+check(
+	'a steal renames the observed stamp before deleting it',
+	str_contains($lock_body, 'mv .deploy-lock/stamp')
+	&& str_contains($lock_body, 'stamp changed')
+);
+check(
+	'a transfer error does not count as an empty lock',
+	str_contains($lock_body, 'return 10')
+	&& str_contains($lock_body, 'return 2')
+	&& str_contains($lock_body, 'empty_since=""')
 );
 $classify = $root . '/scripts/preserve-cpanel-htaccess.py';
 $log_dir = sys_get_temp_dir() . '/rehearsal-lftp-' . getmypid();
