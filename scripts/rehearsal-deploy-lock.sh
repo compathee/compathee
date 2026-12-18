@@ -76,7 +76,7 @@ fetch_to() {
 	lftp_exec yes "get ${remote} -o ${local_path}"
 }
 
-# 0 = usable stamp, 10 = missing or empty/unreadable stamp, 2 = other failure.
+# 0 = usable stamp, 10 = stamp file is absent, 11 = present but unreadable, 2 = other failure.
 read_remote_stamp() {
 	if ! fetch_to ".deploy-lock/stamp" "$stamp_remote"; then
 		if [[ -f "$lftp_log" ]] && grep -E -qi '^get:.*(no such file|not found)' "$lftp_log"; then
@@ -87,7 +87,7 @@ read_remote_stamp() {
 	local epoch
 	epoch="$(stamp_epoch)"
 	if [[ ! -s "$stamp_remote" || ! "$epoch" =~ ^[0-9]+$ ]]; then
-		return 10
+		return 11
 	fi
 	return 0
 }
@@ -137,8 +137,9 @@ steal_matching_stamp() {
 	drop_claim_and_dir
 }
 
-# Remove a lock with no usable stamp, including a leftover stamp.claim.* file
-# that would make rmdir fail forever.
+# Remove leftover claim files when stamp is absent. Do not rm stamp itself:
+# a new run can create that name after this check, and rmdir fails while it exists.
+# An unreadable stamp is renamed aside and deleted only if it is still unreadable.
 steal_empty_lock() {
 	set +e
 	read_remote_stamp
@@ -148,12 +149,36 @@ steal_empty_lock() {
 		echo "A usable deploy lock stamp appeared; leaving it."
 		return 0
 	fi
+	if [[ "$status" -eq 11 ]]; then
+		steal_unreadable_stamp
+		return 0
+	fi
 	if [[ "$status" -ne 10 ]]; then
 		echo "Could not confirm the deploy lock is empty; leaving it."
 		return 0
 	fi
-	echo "Removing an abandoned rehearsal deploy lock."
-	lftp_exec no $'rm .deploy-lock/stamp\nglob rm .deploy-lock/stamp.claim.*\nrmdir .deploy-lock' || true
+	echo "Removing leftover deploy-lock claim files."
+	lftp_exec no $'glob rm .deploy-lock/stamp.claim.*\nrmdir .deploy-lock' || true
+}
+
+steal_unreadable_stamp() {
+	if ! claim_stamp; then
+		echo "Another run claimed the deploy lock; not removing it."
+		return 0
+	fi
+	if ! fetch_to "$claim_name" "$stamp_remote"; then
+		restore_claim
+		return 0
+	fi
+	local epoch
+	epoch="$(stamp_epoch)"
+	if [[ -s "$stamp_remote" && "$epoch" =~ ^[0-9]+$ ]]; then
+		echo "Deploy lock stamp became usable; putting it back."
+		restore_claim
+		return 0
+	fi
+	echo "Removing an unreadable rehearsal deploy lock."
+	drop_claim_and_dir
 }
 
 acquire() {
@@ -176,7 +201,7 @@ acquire() {
 				steal_matching_stamp
 				continue
 			fi
-		elif [[ "$read_status" -eq 10 ]]; then
+		elif [[ "$read_status" -eq 10 || "$read_status" -eq 11 ]]; then
 			if [[ -z "$empty_since" ]]; then
 				empty_since=$SECONDS
 			elif (( SECONDS - empty_since > empty_steal_seconds )); then
